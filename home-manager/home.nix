@@ -62,10 +62,11 @@
 
   # configure git
   xdg.configFile."git/config".text = lib.generators.toGitINI {
-    user.name = "nikolarobottesla";
-    signing.signByDefault = true;
-    credential.helper = "!${pkgs.gh}/bin/gh auth git-credential";
     commit.gpgSign = true;
+    credential.helper = "!${pkgs.gh}/bin/gh auth git-credential";
+    init.defaultBranch = "main";
+    signing.signByDefault = true;
+    user.name = "nikolarobottesla";
   };
 
   # configure an npm global prefix in home directory and add to path
