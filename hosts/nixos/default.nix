@@ -56,7 +56,8 @@ in
     # pipenv
     unstable.vscode-fhs
     unstable.zellij
-    wslu
+    # wslu was discontinued upstream and removed from nixpkgs (2026-04-08)
+    # wsl-open
   ];
 
   # Some programs need SUID wrappers, can be configured further or are

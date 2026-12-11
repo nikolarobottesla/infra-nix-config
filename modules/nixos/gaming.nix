@@ -18,7 +18,7 @@ in {
 
   config = mkIf cfg.enable {
 
-    boot.kernelPackages = pkgs.linuxPackages_xanmod; # kernel mentioned in nix-gaming
+    boot.kernelPackages = mkDefault pkgs.linuxPackages_xanmod; # kernel mentioned in nix-gaming
           
     users.users."${cfg.userName}" = {
       extraGroups = ["gamemode"];

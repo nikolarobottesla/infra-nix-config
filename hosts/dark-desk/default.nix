@@ -36,9 +36,11 @@ in {
   networking.hostName = device-name; # Define your hostname
 
   # my.dns.enable = false;
-  my.desktop.userName = userName;
-  my.desktop.homeStateVersion = "24.05";
-  my.desktop.enable = true;
+  my.desktop-base.userName = userName;
+  my.desktop-base.enable = true;
+  my.desktop-dev.userName = userName;
+  my.desktop-dev.homeStateVersion = "24.05";
+  my.desktop-dev.enable = true;
   # my.llm-server.enable = true;
 
   boot.kernelPackages = pkgs.linuxPackages_xanmod; # kernel mentioned in nix-gaming

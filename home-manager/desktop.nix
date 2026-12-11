@@ -25,15 +25,13 @@ in {
       bbenoist.nix
       # danielsanmedium.dscodegpt
       ms-python.python # pylance and debugger
-      # ms-vscode.remote-explorer # not available
       ms-vscode-remote.remote-containers
       ms-vscode-remote.remote-ssh
       ms-vscode.powershell
-      # ms-vscode.remote-server # not available
       yzhang.markdown-all-in-one
     ];
     # package = pkgs.vscode.fhs;  # if enabled, server needs special treatment
-    package = pkgs.unstable.vscode; #TODO go back to stable when the ripgrep location issue is fixed
+    package = pkgs.unstable.vscode;
     profiles.default.userSettings = {
       # "CodeGPT.apiKey" = "Ollama";
       "powershell.powerShellAdditionalExePaths" = {
@@ -41,7 +39,7 @@ in {
       };
       "powershell.promptToUpdatePowerShell" = false;
       "extensions.autoCheckUpdates" = false;
-      "extensions.autoUpdate" = false;
+      # "extensions.autoUpdate" = "off";
       "update.mode" = "none";
 
       "[nix]"."editor.tabSize" = 2;

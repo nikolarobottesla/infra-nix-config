@@ -54,7 +54,6 @@ in {
       displayManager.autoLogin.user = cfg.userName;
     };
     # auto-login
-    boot.initrd.systemd.enable = true;
     systemd.services.plasmalogin.serviceConfig.KeyringMode = "inherit";
     security.pam.services.plasmalogin-autologin.rules.auth = {
       systemd_loadkey = {
@@ -129,7 +128,7 @@ in {
         hunspellDicts.en_US # english dict
         libreoffice-fresh
         kdePackages.kdeconnect-kde
-        nextcloud-client
+        unstable.nextcloud-client
         rclone
         vlc
       ];
