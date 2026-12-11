@@ -111,7 +111,7 @@ in {
     
     #logitech wireless peripherals
     hardware.logitech.wireless.enable = true;
-    hardware.logitech.wireless.enableGraphical = true;
+    programs.solaar.enable = true;
 
     # Enable touchpad support (enabled default in most desktopManager).
     services.libinput.enable = true;
@@ -126,7 +126,7 @@ in {
         chromium
         hunspell # spell check in libreoffice
         hunspellDicts.en_US # english dict
-        libreoffice-fresh
+        libreoffice
         kdePackages.kdeconnect-kde
         unstable.nextcloud-client
         rclone
