@@ -21,11 +21,6 @@ in {
       type = types.str;
       default = "/srv/array0/services/nextcloud";
     };
-    adminpassFile = mkOption {
-      type = types.str;
-      default = null;
-      description = "Required, no default";
-    };
     publicDomain = mkOption {
       type = types.nullOr types.str;
       default = null;
@@ -52,8 +47,6 @@ in {
       # Let NixOS install and configure Redis caching automatically.
       configureRedis = true;
       config = {
-        adminuser = "admin";
-        adminpassFile = cfg.adminpassFile;
         dbtype = "pgsql";
       };
       settings = {

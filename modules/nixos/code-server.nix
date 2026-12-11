@@ -32,7 +32,7 @@ in {
         the password hash on a single line:
 
         ```
-        HASHED_PASSWORD=$argon2i$v=19$m=65536,t=3,p=1$...
+        HASHED_PASSWORD=$argon2id$v=19$m=65536,t=3,p=1$...
         ```
 
         PID 1 reads this file when the unit starts, so a secret owned by
@@ -51,10 +51,15 @@ in {
         path fails closed instead of silently falling back to an empty
         password.
 
-        Generate a hash with (this build of {command}`libargon2` spells the
-        memory cost `-k`, in KiB):
+        Generate an Argon2id hash with (this build of {command}`libargon2`
+        spells the memory cost `-k`, in KiB, and defaults to Argon2i, so `-id`
+        is required). `systemd-ask-password -n` prompts without echo and
+        without a trailing newline, which `argon2` would otherwise hash as
+        part of the password:
 
-        {command}`printf %s 'mypassword' | nix run nixpkgs#libargon2 -- "$(head -c 20 /dev/urandom | base64)" -e -k 65536 -t 3 -p 1`
+        {command}`systemd-ask-password --echo=no -n 'code-server password' | nix run nixpkgs#libargon2 -- "$(head -c 20 /dev/urandom | base64)" -id -e -k 65536 -t 3 -p 1`
+
+        Prefix the output with `HASHED_PASSWORD=` before encrypting it.
       '';
     };
   };

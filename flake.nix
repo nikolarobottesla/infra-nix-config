@@ -185,11 +185,14 @@
           defaultModules
           ++ [
             "${nixpkgs}/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix"
-            (import ./modules/remote-install {hostName = "oak";})
             disko.nixosModules.disko
             {
               nixpkgs.hostPlatform.system = "x86_64-linux";
               nixpkgs.buildPlatform.system = "x86_64-linux";
+              my.remote-install = {
+                enable = true;
+                hostName = "oak";
+              };
             }
           ];
       };
@@ -224,6 +227,7 @@
           ++ [
             "${nixpkgs}/nixos/modules/installer/sd-card/sd-image-aarch64.nix"
             nixos-hardware.nixosModules.raspberry-pi-4
+            ./modules/nixos/pi4.nix
             {
               nixpkgs.config.allowUnsupportedSystem = true;
               nixpkgs.hostPlatform.system = "aarch64-linux";

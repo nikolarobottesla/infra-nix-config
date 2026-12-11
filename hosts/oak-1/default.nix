@@ -384,17 +384,9 @@ in
 
   my.jellyfin.enable = true;
 
-  sops.secrets = {
-    nextcloud-admin-pass = {
-      sopsFile = ./secrets.yaml;
-      mode = "0400";
-      owner = "nextcloud";
-      group = "nextcloud";
-    };
-  };
+
   my.nextcloud = {
     enable = true;
-    adminpassFile = config.sops.secrets.nextcloud-admin-pass.path;
     domain = domain;
     publicDomain = nextcloudPublicDomain;
     trustedProxies = [tailnetIP];
