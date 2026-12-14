@@ -78,8 +78,6 @@ in
     keyMap = "us";
   };
 
-  nixpkgs.config.allowUnfree = true;
-
   # sops.secrets = {
   #   smb-secrets = {
   #     sopsFile = ./secrets.yaml;

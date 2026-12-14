@@ -212,6 +212,14 @@
             ./hosts/oak-2
           ];
       };
+      oak-3 = nixpkgs.lib.nixosSystem {
+        inherit specialArgs;
+        modules =
+          defaultModules
+          ++ [
+            ./hosts/oak-3
+          ];
+      };
       "pedro" = nixpkgs.lib.nixosSystem {
         inherit specialArgs;
         modules =

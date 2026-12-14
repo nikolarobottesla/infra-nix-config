@@ -35,7 +35,6 @@ in
     keyMap = "us";
   };
 
-  nixpkgs.config.allowUnfree = true;
 
   # # https://www.freedesktop.org/software/systemd/man/tmpfiles.d
   # systemd.tmpfiles.rules = [
@@ -59,11 +58,9 @@ in
   # List packages installed in system profile. To search, run:
   # $ nix search wget
   environment.systemPackages = with pkgs; [
-    # cifs-utils  # needed for domain name resolution using cifs(samba)
     e2fsprogs
     hddtemp
     iotop
-    # podman-compose
     smartmontools
   ];
 
