@@ -15,33 +15,13 @@ in {
   
   config =  mkIf cfg.enable {
 
-    console.enable = false;
-
-    # Define a user account. Don't forget to set a password with ‘passwd’.
-    users.users.${userName} = {
-      isNormalUser = true;
-      extraGroups = [ "wheel" ]; # Enable ‘sudo’ for the user.
-    };
-
-    # # already in default.nix
-    # nix.settings.experimental-features = [ "nix-command" "flakes" ];
+    # don't know what this was disabled
+    # console.enable = false;
 
     networking.hostName = "${ cfg.hostName }"; # Define your hostname.
 
-    users.users.root.openssh.authorizedKeys.keys = [
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOC+HHp89/1OdTo5dEiBxE3knDSCs9WDg6qIXPitBC83 15TH-TURTLE"
-    ];
-
-    # # already in default.nix
-    # environment.systemPackages = with pkgs; [
-    #   git
-    #   htop
-    #   iotop
-    #   sops
-    #   tmux
-    #   tree
-    #   wget
-    # ];
+    # so you can use sudo without password
+    security.sudo.wheelNeedsPassword = false;
 
     # # enabled in default.nix
     # # Enable the OpenSSH daemon.

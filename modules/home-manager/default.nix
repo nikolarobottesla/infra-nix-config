@@ -6,6 +6,7 @@
     imports = [
     # ./desktop.nix
     ./opencode.nix
+    ./voxtype.nix
   ];
 
   home-manager.useGlobalPkgs = true;

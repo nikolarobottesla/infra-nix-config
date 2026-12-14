@@ -36,6 +36,12 @@ in {
   # my.gaming.enable = true;
   # my.gaming.userName = userName;
 
+  # CPU Parakeet dictation: ScrollLock toggles streaming.
+  my.voxtype = {
+    enable = true;
+    userName = userName;
+  };
+
   # remove if ever re-installing to adopt new (26.05) default profile directory
   home-manager.users."${userName}".programs.firefox.configPath = ".mozilla/firefox";
 
