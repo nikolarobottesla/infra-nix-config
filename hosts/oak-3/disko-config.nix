@@ -1,13 +1,10 @@
 {...}: let
-  # USB key stick holding the LUKS keyfile (unattended unlock on a headless
-  # host, same pattern as oak-1/oak-2). The stick is not the internal disk:
-  # the only internal disk is the NVMe below, so at install time the stick
-  # will normally show up as sda -- adjust if anything else is plugged in.
+  # verify before disko format
   usb = "sda";
-  # TODO: replace with the UUID of the ext4 partition created on the USB
+  # replace with the UUID of the ext4 partition created on the USB
   # stick (see the commented-out usb disk below). Check with:
   #   ls -l /dev/disk/by-uuid
-  usbid = "00000000-0000-0000-0000-000000000000";
+  usbid = "7747fe01-6f7c-4023-80b2-999992807c67";
 in {
   boot.initrd.systemd.mounts = [
     {
