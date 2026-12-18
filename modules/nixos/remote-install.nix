@@ -23,6 +23,9 @@ in {
     # so you can use sudo without password
     security.sudo.wheelNeedsPassword = false;
 
+    # Run unpatched dynamic binaries on NixOS, e.g. vscode server
+    programs.nix-ld.enable = true;
+
     # # enabled in default.nix
     # # Enable the OpenSSH daemon.
     # services.openssh = {
