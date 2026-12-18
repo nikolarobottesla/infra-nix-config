@@ -14,7 +14,7 @@
   # (iwlwifi), single M.2 NVMe. There is no meer6 module in nixos-hardware,
   # so this is hand-written in nixos-generate-config style -- when the host
   # is up, run nixos-generate-config and diff against this file.
-  boot.initrd.availableKernelModules = ["xhci_pci" "thunderbolt" "nvme" "usbhid" "usb_storage" "sd_mod"];
+  boot.initrd.availableKernelModules = ["xhci_pci" "thunderbolt" "nvme" "usbhid" "usb_storage" "sd_mod" "ext4"];
   boot.initrd.kernelModules = [];
   boot.kernelModules = ["kvm-intel"];
   boot.kernel.sysctl = {"vm.swappiness" = 10;};

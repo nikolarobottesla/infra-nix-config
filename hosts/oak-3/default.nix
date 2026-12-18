@@ -39,6 +39,9 @@ in {
     keyMap = "us";
   };
 
+  my.dev.enable = true;
+  my.dev.userName = userName;
+
   my.user.userName = userName;
 
   home-manager.users."${userName}" = lib.mkMerge [
@@ -63,11 +66,13 @@ in {
   # Some programs need SUID wrappers, can be configured further or are
   # started in user sessions.
 
-  programs.mtr.enable = true; # network diagnostic tool combining ping and traceroute
   programs.gnupg.agent = {
     enable = true;
     enableSSHSupport = true;
   };
+  programs.mtr.enable = true; # network diagnostic tool combining ping and traceroute
+  # Run unpatched dynamic binaries on NixOS, e.g. vscode server
+  programs.nix-ld.enable = true;
 
   # List services that you want to enable:
 
