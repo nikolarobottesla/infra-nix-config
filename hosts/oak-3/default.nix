@@ -60,6 +60,11 @@ in {
   my.dev.enable = true;
   my.dev.userName = userName;
 
+  my.nginx = {
+    enable = true;
+    domain = domain;
+  };
+
   my.user.userName = userName;
 
   home-manager.users."${userName}" = lib.mkMerge [

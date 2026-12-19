@@ -37,7 +37,7 @@
     nix-podman-stacks.inputs.home-manager.follows = "home-manager";
     sops-nix.url = "github:Mic92/sops-nix";
     sops-nix.inputs.nixpkgs.follows = "nixpkgs";
-    vscode-server.url = "github:nix-community/nixos-vscode-server";
+    # vscode-server.url = "github:nix-community/nixos-vscode-server";
   };
   outputs = {
     self,
@@ -59,7 +59,7 @@
     nix-gaming,
     nix-homebrew,
     sops-nix,
-    vscode-server,
+    # vscode-server,
     ...
   } @ inputs: let
     inherit (self) outputs;
