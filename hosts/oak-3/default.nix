@@ -39,6 +39,24 @@ in {
     keyMap = "us";
   };
 
+  my.cockpit = {
+    enable = true;
+    domain = domain;
+  };
+  
+  sops.secrets = {
+    code-server-hashed-pass = {
+      sopsFile = ./secrets.yaml;
+    };
+  };
+  
+  my.code-server = {
+    enable = true;
+    userName = userName;
+    host = domain;
+    hashedPasswordFile = config.sops.secrets.code-server-hashed-pass.path;
+  };
+
   my.dev.enable = true;
   my.dev.userName = userName;
 
@@ -81,25 +99,6 @@ in {
     interval = "monthly";
     fileSystems = ["/"]; # single-disk host: scrub the OS btrfs (covers /srv too)
   };
-
-  # code-server needs a host-local secrets.yaml (hashed password), encrypted
-  # to oak-3's age key. That key only exists once the host is installed
-  # (derived from /etc/ssh/ssh_host_ed25519_key), so create secrets.yaml and
-  # the .sops.yaml creation rule for oak-3 after first install, then
-  # uncomment (see hosts/oak-2/default.nix):
-  #
-  # sops.secrets = {
-  #   code-server-hashed-pass = {
-  #     sopsFile = ./secrets.yaml;
-  #   };
-  # };
-  #
-  # my.code-server = {
-  #   enable = true;
-  #   userName = userName;
-  #   host = domain;
-  #   hashedPasswordFile = config.sops.secrets.code-server-hashed-pass.path;
-  # };
 
   # Open ports in the firewall.
   # networking.firewall.allowedTCPPorts = [ ... ];
