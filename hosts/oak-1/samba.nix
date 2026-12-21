@@ -62,7 +62,13 @@ in {
     #     extraGroups = [ "smb-rw" ];
     #   };
     # };
-    users.users = smbUsers;
+    # The container user must be able to delete/move files that igor drops
+    # via SMB (e.g. calibre ingest): SMB creates them igor:samba-users 0775,
+    # and without group membership deer only gets other r-x, so unlinking
+    # fails with EACCES and CWA re-imports the same files on every refresh.
+    users.users = smbUsers // {
+      ${cfg.userName}.extraGroups = [ "samba-users" ];
+    };
 
     sops.secrets.smb-passwd = {
       sopsFile = ./secrets.yaml;
@@ -90,6 +96,10 @@ in {
       # receive-only subfolders (sync, k-laptop, ...) must stay authoritative.
       # The setgid bit makes new entries inherit samba-users as their group.
       "z ${cfg.arrayMnt}/private 2775 ${cfg.userName} samba-users"
+      # Calibre ingest drop folder (under the media share, where igor is in
+      # the write list): group write for samba-users, setgid so files dropped
+      # via SMB inherit the group. Non-recursive like the `private` rule.
+      "z ${cfg.arrayMnt}/media/calibre/ingest 2775 ${cfg.userName} samba-users"
       # "Z ${cfg.arrayMnt}/private/duplicati 0755 igor samba-users"  # used to allow samba igor to write
     ];
       
@@ -134,6 +144,22 @@ in {
           "directory mask" = "0775";
           # "force user" = "deer";
           # "force group" = "users";
+        };
+        # Dedicated drop share for calibre ingest. The container processes
+        # run as host deer with NO supplementary groups (podman rootless
+        # clears them), so they cannot unlink igor-owned files dropped via
+        # the media share (CWA's post-ingest delete fails with EACCES and
+        # files get re-imported). Force ownership to deer/samba-users here
+        # so drops are deletable by the container after ingestion.
+        ingest = {
+          path = "${cfg.arrayMnt}/media/calibre/ingest";
+          "valid users" = "igor";
+          "read only" = "yes";
+          "write list" = "igor";
+          "force user" = cfg.userName;
+          "force group" = "samba-users";
+          "create mask" = "0664";
+          "directory mask" = "0775";
         };
         private = {
           path = "${cfg.arrayMnt}/private";

@@ -49,8 +49,8 @@ in {
         # };
       };
 
-      # nginx binds the tailnet IP for the `lldap-tailnet` / `actual-tailnet`
-      # vhosts. During a switch that restarts tailscaled the address is briefly
+      # nginx binds the tailnet IP for the `lldap-tailnet` / `calibre-tailnet` /
+      # `actual-tailnet` vhosts. During a switch that restarts tailscaled the address is briefly
       # gone, and nginx's config test then fails with "Cannot assign requested
       # address" (making switch-to-configuration exit 4). Wait for tailscale0 to
       # have its address before the config test runs.

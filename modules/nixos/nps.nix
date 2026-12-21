@@ -7,7 +7,7 @@ let
     "traefik"
     "homepage"
     "authelia"
-    # "lldap" -- no longer publicly reachable; now served tailnet-only via a
+    # "lldap", "calibre" -- not publicly reachable; served tailnet-only via a
     # dedicated host nginx vhost proxying to Traefik (see hosts/oak-1/default.nix).
     "paperless"
     "grafana"
@@ -161,6 +161,12 @@ in {
         dbPassword = mkOption {type = types.path;};
         oidcClientSecret = mkOption {type = types.path;};
       };
+      calibre = {
+        oidcClientSecret = mkOption {type = types.path;};
+      };
+      restic = {
+        passwordFile = mkOption {type = types.path;};
+      };
     };
   };
 
@@ -178,8 +184,35 @@ in {
 
     # Wire the NPS home-manager module into the container user
     {
-      home-manager.users.${cfg.userName} = {
-        imports = [ inputs.nix-podman-stacks.homeModules.nps ];
+      home-manager.users.${cfg.userName} =
+        { config, lib, pkgs, ... }:
+        {
+          imports = [ inputs.nix-podman-stacks.homeModules.nps ];
+
+          # Prune rootless Podman images superseded by this activation (e.g.
+          # an NPS flake-input bump pulling new image tags). Ordered after
+          # reloadSystemd: sd-switch has then restarted changed containers
+          # and pulled new images, so superseded images are unreferenced.
+          # HM's built-in podmanQuadletCleanup (same hook) cannot do this
+          # for NPS: its images.manifest is empty (NPS sets Image= inline
+          # in .container units, there are no .image quadlets) and it only
+          # considers images labelled nix.home-manager.managed=true.
+          # Non-fatal by design: pruning must never fail activation.
+          home.activation.podmanImagePrune = lib.hm.dag.entryAfter [ "reloadSystemd" ] ''
+            export XDG_RUNTIME_DIR="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+            if [[ -n "''${DRY_RUN:-}" ]]; then
+              echo "Dry run: would prune unused rootless Podman images, skipping"
+            else
+              systemdStatus=$(${pkgs.systemd}/bin/systemctl --user is-system-running 2>&1 || true)
+              if [[ $systemdStatus == 'running' || $systemdStatus == 'degraded' ]]; then
+                echo "Pruning unused rootless Podman images (created >720h ago)..."
+                ${config.services.podman.package}/bin/podman image prune -f --all --filter until=720h \
+                  || warnEcho "podman image prune failed (non-fatal)"
+              else
+                warnEcho "User systemd not running ('$systemdStatus'); skipping podman image prune"
+              fi
+            fi
+          '';
 
         nps = {
           defaultTz = cfg.defaultTz;
@@ -230,7 +263,7 @@ in {
                   "::1/128"
                 ];
               dynamicConfig.tls.options.default.sniStrict = mkForce false;
-              # Allowlist used by lldap: provided by the host (RFC1918 LAN
+              # Allowlist used by lldap and calibre: provided by the host (RFC1918 LAN
               # ranges plus Tailscale CGNAT/ULA), so the service is reachable
               # from the LAN and the tailnet but not from the public internet.
               #
@@ -303,6 +336,36 @@ in {
                 enable = true;
                 hmacSecretFile = cfg.secrets.authelia.oidc.hmacSecret;
                 jwksRsaKeyFile = cfg.secrets.authelia.oidc.jwksRsaKey;
+                # Calibre-Web-Automated has no NPS OIDC option (unlike
+                # paperless/pinepods), so register its client by hand, following
+                # CWA's documented Authelia setup. Login happens inside CWA via
+                # OIDC (configured once in CWA's Admin UI, stored in its app.db);
+                # this only creates the Authelia side. `authorization_policy =
+                # "two_factor"` matches defaultAllowPolicy above.
+                #
+                # The redirect URI uses calibre.<domain>, whose DNS A record
+                # points at this host's tailnet IP (a DNS-only record in
+                # Cloudflare, see hosts/oak-1/default.nix): tailnet browsers
+                # therefore land directly on the host nginx vhost and the
+                # flow never traverses the public internet or the Cloudflare
+                # Tunnel. The same URL must be entered as "OAuth Redirect
+                # Host" in CWA's Admin UI.
+                clients.calibre = {
+                  client_name = "Calibre-Web-Automated";
+                  client_secret.toHash = cfg.secrets.calibre.oidcClientSecret;
+                  public = false;
+                  authorization_policy = "two_factor";
+                  require_pkce = false;
+                  pkce_challenge_method = "";
+                  pre_configured_consent_duration = "1 month";
+                  redirect_uris = ["https://calibre.${cfg.domain}/login/generic/authorized"];
+                  scopes = ["openid" "profile" "email" "groups"];
+                  response_types = ["code"];
+                  grant_types = ["authorization_code"];
+                  access_token_signed_response_alg = "none";
+                  userinfo_signed_response_alg = "none";
+                  token_endpoint_auth_method = "client_secret_basic";
+                };
               };
               # Authelia(-only) container env: feed the SMTP credentials to the
               # `template` config filters. Username comes from a sops file's
@@ -371,6 +434,30 @@ in {
                 clientSecretFile = cfg.secrets.pinepods.oidcClientSecret;
               };
             };
+
+            # Calibre-Web-Automated. Tailnet-only (like lldap, see the
+            # container middleware override below and the `calibre-tailnet`
+            # nginx vhost in hosts/oak-1/default.nix); NOT in
+            # publicContainers, so no `public` middleware / Cloudflare Tunnel
+            # exposure.
+            #
+            # Authelia login is NOT automatic: NPS's calibre module only takes
+            # `enable`/`libraryPath`. The Authelia OIDC client is registered
+            # above; the CWA side (Generic OAuth, metadata URL
+            # https://authelia.${cfg.domain}/.well-known/openid-configuration,
+            # client id `calibre`, scopes `openid profile email groups`,
+            # OAuth Redirect Host https://calibre.${cfg.domain}) is
+            # one-time Admin-UI configuration stored in CWA's app.db.
+            # Until that is done, CWA's built-in admin/admin123 login applies.
+            # Library and ingest folder are media, so they live on
+            # mediaStorageBaseDir (/srv/array0/media/calibre/{library,ingest})
+            # rather than the defaults under storageBaseDir (ingest is
+            # overridden via volumeMap below, as upstream hardcodes it);
+            # only config (app.db) stays under ${cfg.storageBaseDir}/calibre/.
+            calibre = {
+              enable = true;
+              libraryPath = "${cfg.mediaStorageBaseDir}/calibre/library";
+            };
           };
         };
 
@@ -393,6 +480,33 @@ in {
                 private.enable = mkForce false;
                 "ipwhitelist-tailnet".enable = true;
               };
+            };
+            # calibre is tailnet-only the same way (host nginx presents
+            # Host: calibre.<domain>; that name's DNS points at the tailnet
+            # IP). Deliberately no Authelia forwardAuth middleware here:
+            # Authelia login is CWA's own OIDC flow (client registered
+            # above), gated by the OIDC client authorization policy, while
+            # the ipwhitelist-tailnet middleware keeps non-tailnet/LAN
+            # sources out entirely.
+            calibre = {
+              traefik.middleware = {
+                private.enable = mkForce false;
+                "ipwhitelist-tailnet".enable = true;
+              };
+              # Proxy chain is browser -> host nginx -> Traefik -> calibre;
+              # CWA's Werkzeug ProxyFix defaults to trusting 1 proxy, which
+              # would pin its client IP (session protection) to the loopback
+              # hop instead of the real client.
+              environment.TRUSTED_PROXY_COUNT = "2";
+              # Ingest is media too: override upstream's hardcoded
+              # ${storageBaseDir}/calibre/ingest volume (see stack comment).
+              volumeMap.ingest = mkForce "${cfg.mediaStorageBaseDir}/calibre/ingest:/cwa-book-ingest";
+              # Calibre-Web-NextGen image (drop-in CWA replacement): its
+              # ingest service drops privileges per-command via cwa-as-abc
+              # instead of re-execing itself, so the PUID=0 setuidgid loop
+              # in upstream CWA's run script does not occur. Pin a release
+              # tag (not latest) — NextGen applies DB migrations on startup.
+              image = mkForce "ghcr.io/new-usemame/calibre-web-nextgen:v4.1.89";
             };
             # AntennaPod syncs through Cloudflare, so pinepods has to be
             # reachable from the internet. Without `expose`, nps attaches the
@@ -461,6 +575,79 @@ in {
             Socket.ListenDatagram = mkForce "127.0.0.1:8443";
           };
         };
+      };
+    }
+
+    # Restic backup of the stacks state (storageBaseDir: app DBs and service
+    # data) to a repo on external storage. Runs as root because some
+    # container data (e.g. the Postgres dirs) is owned by rootless subuids
+    # that the container user cannot read; the prepare/cleanup commands
+    # drive that user's manager via --machine instead. Runs at 01:30
+    # daily — before the 02:00 auto-upgrade start (reboot window
+    # 02:00-06:00, see auto-update.nix).
+    # The prepare command stops all running NPS container units so
+    # databases are quiesced, and the cleanup command (postStop) restarts
+    # exactly the units that were running.
+    #
+    # Retention keeps the last 7 daily snapshots in the repo itself; older
+    # recovery points come from btrbk's weekly snapshots of the external
+    # storage tree, which contain full historical states of this repo.
+    # Media on mediaStorageBaseDir is not included — it is covered by those
+    # same btrbk snapshots.
+    {
+      systemd.tmpfiles.rules = [
+        "d ${cfg.externalStorageBaseDir}/nps_backup 0750 root root - -"
+      ];
+
+      services.restic.backups.nps = {
+        paths = [ "${cfg.storageBaseDir}" ];
+        repository = "${cfg.externalStorageBaseDir}/nps_backup";
+        passwordFile = cfg.secrets.restic.passwordFile;
+        initialize = true;
+        # Root, not the container user: subuid-owned data files (Postgres
+        # dirs, mode 0700) are unreadable by the container user.
+        user = "root";
+        timerConfig = {
+          OnCalendar = "*-*-* 01:30:00";
+          Persistent = true;
+        };
+        pruneOpts = [ "--keep-daily 7" ];
+        backupPrepareCommand = ''
+          set -euo pipefail
+          SYSTEMCTL="${config.systemd.package}/bin/systemctl"
+          USER_ARGS="--machine=${cfg.userName}@.host --user"
+          STATE_FILE="/run/user/$(${pkgs.coreutils}/bin/id -u ${cfg.userName})/nps-restic-units"
+          # Socket-activated services (traefik) refuse to stop cleanly while
+          # their triggering sockets are active, so record and stop the
+          # sockets first; cleanup restarts in file order (sockets first,
+          # so the service gets its FDs from socket activation).
+          SOCKETS=$($SYSTEMCTL $USER_ARGS list-units --type=socket --state=running --plain --no-legend --no-pager 'podman-*.socket' \
+            | ${pkgs.gawk}/bin/awk '{print $1}' || true)
+          UNITS=$($SYSTEMCTL $USER_ARGS list-units --type=service --state=running --plain --no-legend --no-pager 'podman-*.service' \
+            | ${pkgs.gawk}/bin/awk '{print $1}' \
+            | ${pkgs.gnugrep}/bin/grep -vE '^podman-(auto-update|clean-transient|restart|user-wait-network-online)\.service$' || true)
+          printf '%s\n' $SOCKETS $UNITS > "$STATE_FILE"
+          if [ -n "$SOCKETS" ]; then
+            $SYSTEMCTL $USER_ARGS stop $SOCKETS
+          fi
+          if [ -n "$UNITS" ]; then
+            $SYSTEMCTL $USER_ARGS stop $UNITS
+            ${pkgs.coreutils}/bin/sleep 2
+          fi
+        '';
+        backupCleanupCommand = ''
+          SYSTEMCTL="${config.systemd.package}/bin/systemctl"
+          USER_ARGS="--machine=${cfg.userName}@.host --user"
+          STATE_FILE="/run/user/$(${pkgs.coreutils}/bin/id -u ${cfg.userName})/nps-restic-units"
+          if [ -f "$STATE_FILE" ]; then
+            while read -r unit; do
+              [ -n "$unit" ] || continue
+              $SYSTEMCTL $USER_ARGS start "$unit" \
+                || echo "nps-restic: failed to restart $unit" >&2
+            done < "$STATE_FILE"
+            ${pkgs.coreutils}/bin/rm -f "$STATE_FILE"
+          fi
+        '';
       };
     }
 

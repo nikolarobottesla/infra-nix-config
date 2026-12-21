@@ -19,7 +19,8 @@ let
   # through it so the Tailscale certificate matches the requested name.
   tailnetIP = "100.92.38.20";
   # Private/LAN and Tailscale ranges allowed to reach tailnet-only services.
-  # Single source of truth for Samba's host filter and Traefik's lldap allowlist.
+  # Single source of truth for Samba's host filter and Traefik's
+  # lldap/calibre allowlist.
   tailnetAllowlist = [
     "10.0.0.0/8"
     "172.16.0.0/12"
@@ -249,6 +250,18 @@ in
       group = "users";
       mode = "0400";
     };
+    "calibre/oidc_client_secret" = {
+      sopsFile = ./secrets.yaml;
+      owner = userName;
+      group = "users";
+      mode = "0400";
+    };
+    "nps/restic_backup_password" = {
+      sopsFile = ./secrets.yaml;
+      owner = userName;
+      group = "users";
+      mode = "0400";
+    };
     "cloudflared-tunnel-token" = {
       sopsFile = ./secrets.yaml;
       owner = "root";
@@ -319,6 +332,8 @@ in
     secrets.pinepods.adminPassword = config.sops.secrets."pinepods/admin_pass".path;
     secrets.pinepods.dbPassword = config.sops.secrets."pinepods/db_pass".path;
     secrets.pinepods.oidcClientSecret = config.sops.secrets."pinepods/oidc_client_secret".path;
+    secrets.calibre.oidcClientSecret = config.sops.secrets."calibre/oidc_client_secret".path;
+    secrets.restic.passwordFile = config.sops.secrets."nps/restic_backup_password".path;
   };
 
   # Replace the Cloudflare IP list with the union of IPs published by the
@@ -396,23 +411,31 @@ in
     enable = true;
     domain = domain;
   };
-  # lldap UI is tailnet-only: host nginx terminates the Tailscale cert on the
-  # tailnet IP and proxies into Traefik (loopback socket), presenting the
-  # original public Host header so traefik routes it and applies the
-  # `ipwhitelist-tailnet` middleware (RFC1918 + Tailscale CGNAT). Public
-  # clients therefore never reach lldap directly.
+  # lldap UI is tailnet-only, reached as https://lldap.<domain>: the name's
+  # DNS A record points at the tailnet IP (DNS-only record in Cloudflare), so
+  # browsers land here directly. Host nginx terminates TLS (Traefik's LE
+  # wildcard cert, extracted by traefik-wildcard-cert below) sharing the
+  # *:443 socket with the tailnet-name vhost via SNI, and proxies into
+  # Traefik (loopback socket) where the `ipwhitelist-tailnet` middleware
+  # (RFC1918 + Tailscale CGNAT) rejects any non-LAN/tailnet source. Public
+  # clients therefore never reach lldap.
   services.nginx.virtualHosts."lldap-tailnet" = {
-    serverName = domain;
+    serverName = "lldap.${config.my.nps.domain}";
     addSSL = true;
     listen = [
       {
-        addr = tailnetIP;
-        port = 17170;
+        addr = "*";
+        port = 443;
+        ssl = true;
+      }
+      {
+        addr = "[::0]";
+        port = 443;
         ssl = true;
       }
     ];
-    sslCertificate = "${config.my.tailscale-tls.certDir}/cert.crt";
-    sslCertificateKey = "${config.my.tailscale-tls.certDir}/key.key";
+    sslCertificate = "/var/lib/nginx/wildcard/fullchain.pem";
+    sslCertificateKey = "/var/lib/nginx/wildcard/key.pem";
     locations."/" = {
       proxyPass = "https://127.0.0.1:8443";
       extraConfig = ''
@@ -424,7 +447,99 @@ in
       '';
     };
   };
-  systemd.services.nginx.after = [ "tailscaled.service" ];
+  # calibre (Calibre-Web-Automated) is tailnet-only the same way, reached as
+  # https://calibre.<domain> (DNS A record -> tailnet IP, DNS-only). Host
+  # nginx terminates TLS (LE wildcard, see above) and proxies into Traefik,
+  # which routes it and applies the `ipwhitelist-tailnet` middleware. This
+  # name is also the Authelia OIDC redirect URI / CWA OAuth Redirect Host
+  # configured in nps.nix.
+  services.nginx.virtualHosts."calibre-tailnet" = {
+    serverName = "calibre.${config.my.nps.domain}";
+    addSSL = true;
+    listen = [
+      {
+        addr = "*";
+        port = 443;
+        ssl = true;
+      }
+      {
+        addr = "[::0]";
+        port = 443;
+        ssl = true;
+      }
+    ];
+    sslCertificate = "/var/lib/nginx/wildcard/fullchain.pem";
+    sslCertificateKey = "/var/lib/nginx/wildcard/key.pem";
+    locations."/" = {
+      proxyPass = "https://127.0.0.1:8443";
+      extraConfig = ''
+        proxy_set_header Host calibre.${config.my.nps.domain};
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_ssl_verify off;
+        proxy_ssl_server_name on;
+        proxy_ssl_name calibre.${config.my.nps.domain};
+      '';
+    };
+  };
+  # Extract Traefik's Let's Encrypt wildcard certificate (*.<domain>, stored
+  # base64-encoded in its acme.json) for the host nginx vhosts above, which
+  # share the *:443 socket with the tailnet-name vhost via SNI. Traefik owns
+  # issuance/renewal (Cloudflare DNS challenge); this only copies the cert
+  # out and reloads nginx when it changes. Runs at boot (ordered before
+  # nginx via the Wants=/After= below) and daily via the timer.
+  systemd.services.traefik-wildcard-cert = {
+    description = "Extract Traefik LE wildcard certificate for host nginx";
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig.Type = "oneshot";
+    script = ''
+      set -euo pipefail
+      ACME_FILE="${config.my.nps.storageBaseDir}/traefik/letsencrypt/acme.json"
+      OUT_DIR="/var/lib/nginx/wildcard"
+      WILDCARD="*.${config.my.nps.domain}"
+      # nginx runs (and config-tests) as the `nginx` user, which is a member
+      # of the tailscale-tls group — mirror that group's 0640 pattern so the
+      # cert/key stay unreadable to others but readable to nginx.
+      CERT_GROUP="${config.users.groups.tailscale-tls.name}"
+      ${pkgs.coreutils}/bin/install -d -g "$CERT_GROUP" -m 0750 "$OUT_DIR"
+      EXTRACT() {
+        ${pkgs.jq}/bin/jq -r --arg name "$WILDCARD" --arg field "$1" '
+          [.[] | .Certificates[]?
+           | select(.domain.main == $name
+                    or (((.domain.sans // []) | index($name)) != null))]
+          | .[0][$field] // empty' "$ACME_FILE"
+      }
+      CERT_B64=$(EXTRACT certificate)
+      KEY_B64=$(EXTRACT key)
+      if [ -z "$CERT_B64" ] || [ -z "$KEY_B64" ]; then
+        echo "wildcard certificate for $WILDCARD not found in $ACME_FILE" >&2
+        exit 1
+      fi
+      TMP_DIR=$(${pkgs.coreutils}/bin/mktemp -d "$OUT_DIR/.extract.XXXXXX")
+      trap '${pkgs.coreutils}/bin/rm -rf "$TMP_DIR"' EXIT
+      printf '%s' "$CERT_B64" | ${pkgs.coreutils}/bin/base64 -d > "$TMP_DIR/fullchain.pem"
+      printf '%s' "$KEY_B64" | ${pkgs.coreutils}/bin/base64 -d > "$TMP_DIR/key.pem"
+      CHANGED=0
+      ${pkgs.diffutils}/bin/cmp -s "$TMP_DIR/fullchain.pem" "$OUT_DIR/fullchain.pem" || CHANGED=1
+      ${pkgs.diffutils}/bin/cmp -s "$TMP_DIR/key.pem" "$OUT_DIR/key.pem" || CHANGED=1
+      # Install unconditionally so group/mode are repaired even when the
+      # cert content itself is unchanged; reload nginx only on real change.
+      ${pkgs.coreutils}/bin/install -g "$CERT_GROUP" -m 0640 "$TMP_DIR/fullchain.pem" "$OUT_DIR/fullchain.pem"
+      ${pkgs.coreutils}/bin/install -g "$CERT_GROUP" -m 0640 "$TMP_DIR/key.pem" "$OUT_DIR/key.pem"
+      if [ "$CHANGED" = 1 ] && systemctl is-active --quiet nginx.service; then
+        systemctl reload nginx.service
+      fi
+    '';
+  };
+  systemd.timers.traefik-wildcard-cert = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "daily";
+      RandomizedDelaySec = "2h";
+      Persistent = true;
+    };
+  };
+  systemd.services.nginx.after = [ "tailscaled.service" "traefik-wildcard-cert.service" ];
+  systemd.services.nginx.wants = [ "traefik-wildcard-cert.service" ];
 
   my.cockpit = {
     enable = true;
