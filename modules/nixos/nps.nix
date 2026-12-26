@@ -164,6 +164,9 @@ in {
       calibre = {
         oidcClientSecret = mkOption {type = types.path;};
       };
+      forgejo = {
+        oidcClientSecret = mkOption {type = types.path;};
+      };
       restic = {
         passwordFile = mkOption {type = types.path;};
       };
@@ -360,6 +363,34 @@ in {
                   pre_configured_consent_duration = "1 month";
                   redirect_uris = ["https://calibre.${cfg.domain}/login/generic/authorized"];
                   scopes = ["openid" "profile" "email" "groups"];
+                  response_types = ["code"];
+                  grant_types = ["authorization_code"];
+                  access_token_signed_response_alg = "none";
+                  userinfo_signed_response_alg = "none";
+                  token_endpoint_auth_method = "client_secret_basic";
+                };
+                # Forgejo (host-native NixOS service, my.forgejo) is
+                # tailnet-only like calibre: its name's DNS A record points
+                # at this host's tailnet IP and host nginx (forgejo-tailnet
+                # vhost in modules/nixos/forgejo.nix) proxies to it, so the
+                # flow never traverses the public internet. The Forgejo side
+                # of the client (auth source) is created declaratively from
+                # my.forgejo.oidc by that module's preStart
+                # (`forgejo admin auth add/update-oauth`); both sides share
+                # the same sops secret (hashed here, plaintext there).
+                # The redirect URI's `authelia` segment is Forgejo's auth
+                # source name (my.forgejo.oidc.sourceName) -- keep in sync.
+                # PKCE S256 per Authelia's Forgejo integration guide.
+                clients.forgejo = {
+                  client_name = "Forgejo";
+                  client_secret.toHash = cfg.secrets.forgejo.oidcClientSecret;
+                  public = false;
+                  authorization_policy = "two_factor";
+                  require_pkce = true;
+                  pkce_challenge_method = "S256";
+                  pre_configured_consent_duration = "1 month";
+                  redirect_uris = ["https://forgejo.${cfg.domain}/user/oauth2/authelia/callback"];
+                  scopes = ["openid" "email" "profile" "groups"];
                   response_types = ["code"];
                   grant_types = ["authorization_code"];
                   access_token_signed_response_alg = "none";

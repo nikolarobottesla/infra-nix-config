@@ -16,6 +16,7 @@
     ./dev.nix
     ./gaming.nix
     ./dns.nix
+    ./forgejo.nix
     ./jellyfin.nix
     ./laptop.nix
     ./llm-server.nix

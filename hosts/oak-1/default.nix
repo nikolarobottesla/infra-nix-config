@@ -184,12 +184,6 @@ in
       group = "users";
       mode = "0400";
     };
-    # "lldap/deer_password" = {
-    #   sopsFile = ./secrets.yaml;
-    #   owner = userName;
-    #   group = "users";
-    #   mode = "0400";
-    # };
     "homepage/auth_secret" = {
       sopsFile = ./secrets.yaml;
       owner = userName;
@@ -254,6 +248,26 @@ in
       sopsFile = ./secrets.yaml;
       owner = userName;
       group = "users";
+      mode = "0400";
+    };
+    # Forgejo OIDC client secret, one value with two readers: NPS hashes it
+    # into Authelia's config (rootless stack, runs as deer) and the native
+    # forgejo service reads it in preStart (`admin auth` sync). Hence owner
+    # forgejo + group users (deer's primary group) mode 0440 instead of the
+    # usual owner-only 0400. See my.forgejo below / modules/nixos/forgejo.nix.
+    "forgejo/oidc_client_secret" = {
+      sopsFile = ./secrets.yaml;
+      owner = "forgejo";
+      group = "users";
+      mode = "0440";
+    };
+    # Forgejo bootstrap admin (local break-glass) password, read only by the
+    # forgejo preStart. Created once; rotate with
+    # `forgejo admin user change-password`.
+    "forgejo/admin_password" = {
+      sopsFile = ./secrets.yaml;
+      owner = "forgejo";
+      group = "forgejo";
       mode = "0400";
     };
     "nps/restic_backup_password" = {
@@ -321,7 +335,6 @@ in
     secrets.lldap.adminPassword = config.sops.secrets."lldap/admin_password".path;
     secrets.lldap.jwtSecret = config.sops.secrets."lldap/jwt_secret".path;
     secrets.lldap.keySeed = config.sops.secrets."lldap/key_seed".path;
-    # secrets.lldap.deerPassword = config.sops.secrets."lldap/deer_password".path;
     secrets.homepage.authSecret = config.sops.secrets."homepage/auth_secret".path;
     secrets.homepage.oidcClientSecret = config.sops.secrets."homepage/oidc_client_secret".path;
     secrets.paperless.oidcClientSecret = config.sops.secrets."paperless/oidc_client_secret".path;
@@ -333,6 +346,7 @@ in
     secrets.pinepods.dbPassword = config.sops.secrets."pinepods/db_pass".path;
     secrets.pinepods.oidcClientSecret = config.sops.secrets."pinepods/oidc_client_secret".path;
     secrets.calibre.oidcClientSecret = config.sops.secrets."calibre/oidc_client_secret".path;
+    secrets.forgejo.oidcClientSecret = config.sops.secrets."forgejo/oidc_client_secret".path;
     secrets.restic.passwordFile = config.sops.secrets."nps/restic_backup_password".path;
   };
 
@@ -406,6 +420,46 @@ in
   };
   # allow nextcloud to read syncthing files
   users.users.nextcloud.extraGroups = [ config.services.syncthing.group ];
+
+  # Forgejo: tailnet-only. forgejo.<domain>'s DNS A record points at the
+  # tailnet IP (DNS-only, like lldap/calibre above); host nginx terminates
+  # the LE wildcard certificate on *:443 and proxies to the loopback-only
+  # service (see the forgejo-tailnet vhost in modules/nixos/forgejo.nix).
+  # OIDC via Authelia: the client is registered in my.nps (nps.nix) and the
+  # Forgejo auth source is synced declaratively by the module's preStart
+  # from the same sops secret. Data lives in serviceData.
+  my.forgejo = {
+    enable = true;
+    domain = "forgejo.${config.my.nps.domain}";
+    dataDir = "${serviceData}/forgejo";
+    sslCertificate = "/var/lib/nginx/wildcard/fullchain.pem";
+    sslCertificateKey = "/var/lib/nginx/wildcard/key.pem";
+    admin = {
+      passwordFile = config.sops.secrets."forgejo/admin_password".path;
+    };
+    oidc = {
+      enable = true;
+      discoveryUrl = "https://authelia.${config.my.nps.domain}/.well-known/openid-configuration";
+      clientSecretFile = config.sops.secrets."forgejo/oidc_client_secret".path;
+      # Only LLDAP users in this group (via Authelia's groups claim) may log
+      # in to Forgejo via OIDC. The group must exist in LLDAP with the user
+      # as a member, or OIDC login is refused (local admin login still works).
+      allowedGroup = "forgejo_user";
+    };
+    # Daily discovery: mirror nikolarobottesla's public GitHub repos into the
+    # github-mirrors org as Forgejo pull mirrors (no GitHub auth needed).
+    # The sync runs as deer using deer's fj login; see
+    # modules/nixos/forgejo.nix (githubMirrors).
+    githubMirrors = {
+      enable = true;
+      sourceOwner = "nikolarobottesla";
+      targetOrg = "github-mirrors";
+      user = userName;
+      # Mirror forks too, but skip large ones (>10 MiB by GitHub-reported size).
+      includeForks = true;
+      forkMaxSizeKB = 10240;
+    };
+  };
   
   my.nginx = {
     enable = true;

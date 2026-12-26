@@ -25,6 +25,7 @@ in {
       packages = with pkgs; [
         devenv
         direnv
+        forgejo-cli
         unstable.opencode
         # unstable.radicle-tui # decentralized git tui
         unstable.rtk
